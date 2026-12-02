@@ -7,7 +7,7 @@ import OptionCards from './OptionCards';
 import ChatInput from './ChatInput';
 import ChatFooter from './ChatFooter';
 import { cn } from '@/lib/utils';
-import { MapPin, RotateCcw, Check } from 'lucide-react';
+import { MapPin, RotateCcw, Check, AlertTriangle, Loader2, MessageCircle } from 'lucide-react';
 
 interface ChatContainerProps {
   language: Language;
@@ -15,7 +15,7 @@ interface ChatContainerProps {
 }
 
 const ChatContainer = ({ language, onReset }: ChatContainerProps) => {
-  const { state, initialize, handleOptionSelect, handleMultiSelect, handleTextInput } = useChatbot(language);
+  const { state, initialize, handleOptionSelect, handleMultiSelect, handleTextInput, retryEmail } = useChatbot(language);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const [showFooter, setShowFooter] = useState(false);
   const isRtl = language === 'ar';
@@ -134,7 +134,18 @@ const ChatContainer = ({ language, onReset }: ChatContainerProps) => {
               )}
 
               {state.step === 'confirmation' && (
-                <div className="text-center py-4 space-y-4 animate-fade-in-up">
+                <div className="text-center py-4 space-y-4 animate-fade-in-up" role="status" aria-live="polite">
+                  {(state.emailStatus === 'sending' || state.emailStatus === 'idle') && (
+                    <div
+                      className={cn('inline-flex items-center gap-3 font-medium px-6 py-3 rounded-full', isRtl && 'font-arabic')}
+                      style={{ background: '#f1f5f9', color: '#1e3a6f', border: '1px solid rgba(30, 58, 138, 0.08)' }}
+                    >
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      {isRtl ? 'جارٍ إرسال طلبك…' : 'Envoi de votre demande…'}
+                    </div>
+                  )}
+
+                  {state.emailStatus === 'sent' && (
                   <div
                     className={cn(
                       'inline-flex items-center gap-3 font-medium px-6 py-3 rounded-full',
@@ -152,6 +163,44 @@ const ChatContainer = ({ language, onReset }: ChatContainerProps) => {
                     </span>
                     {isRtl ? 'تم إرسال طلبك بنجاح' : 'Votre demande a été envoyée'}
                   </div>
+                  )}
+
+                  {state.emailStatus === 'failed' && (
+                    <div
+                      className={cn('mx-auto max-w-md rounded-2xl px-5 py-4 space-y-3', isRtl && 'font-arabic')}
+                      style={{ background: '#fef2f2', border: '1px solid rgba(220, 38, 38, 0.15)', color: '#991b1b' }}
+                    >
+                      <p className="flex items-center justify-center gap-2 font-semibold">
+                        <AlertTriangle className="w-5 h-5" />
+                        {isRtl ? 'تعذر إرسال طلبك' : "Votre demande n'a pas pu être envoyée"}
+                      </p>
+                      <p className="text-sm" style={{ color: '#7f1d1d' }}>
+                        {isRtl
+                          ? 'يرجى المحاولة مرة أخرى أو التواصل معنا مباشرة عبر واتساب.'
+                          : 'Réessayez, ou contactez-nous directement sur WhatsApp.'}
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-2 justify-center">
+                        <button
+                          onClick={retryEmail}
+                          className="inline-flex items-center justify-center gap-2 text-white rounded-full px-5 py-2.5 font-medium"
+                          style={{ background: 'linear-gradient(135deg, #1e3a6f 0%, #1a2f5a 100%)' }}
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          {isRtl ? 'إعادة المحاولة' : 'Réessayer'}
+                        </button>
+                        <a
+                          href="https://wa.me/212662153757"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 font-medium bg-white"
+                          style={{ color: '#15803d', border: '1px solid rgba(22, 163, 74, 0.25)' }}
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          WhatsApp
+                        </a>
+                      </div>
+                    </div>
+                  )}
 
                   <button
                     onClick={onReset}

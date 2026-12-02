@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import {
   Language,
   InsuranceType,
@@ -47,6 +47,8 @@ interface ChatbotState {
   currentInputPlaceholder: string;
   preSelectedOptions: string[];
   stepData?: Record<string, any>;
+  /** Real outcome of the notification sent to the agency */
+  emailStatus: 'idle' | 'sending' | 'sent' | 'failed';
 }
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
@@ -65,7 +67,26 @@ export const useChatbot = (language: Language) => {
     currentInputPlaceholder: '',
     preSelectedOptions: [],
     stepData: {},
+    emailStatus: 'idle',
   });
+
+  // Last request sent to the agency, kept so the customer can retry after a failure
+  const lastEmailRef = useRef<Parameters<typeof sendEmailNotification>[0] | null>(null);
+
+  const deliverEmail = useCallback((emailData: Parameters<typeof sendEmailNotification>[0]) => {
+    lastEmailRef.current = emailData;
+    setState(prev => ({ ...prev, emailStatus: 'sending' }));
+    sendEmailNotification(emailData)
+      .catch(() => false)
+      .then(success => {
+        if (!success) console.error('Failed to send email notification');
+        setState(prev => ({ ...prev, emailStatus: success ? 'sent' : 'failed' }));
+      });
+  }, []);
+
+  const retryEmail = useCallback(() => {
+    if (lastEmailRef.current) deliverEmail(lastEmailRef.current);
+  }, [deliverEmail]);
 
   const addBotMessage = useCallback((content: string, options: ChatOption[] = [], multiSelect = false) => {
     setState(prev => ({
@@ -321,24 +342,21 @@ export const useChatbot = (language: Language) => {
 
           // Send email notification using the merged clientInfo
           if (state.selectedInsurance && clientInfoForEmail.fullName) {
-            sendEmailNotification({
+            deliverEmail({
               selectedInsurance: state.selectedInsurance,
               insuranceData: state.insuranceData,
               clientInfo: clientInfoForEmail,
               language,
-            }).then((success) => {
-              if (success) {
-                console.log('Email notification sent successfully');
-              } else {
-                console.error('Failed to send email notification');
-              }
             });
+          } else {
+            console.error('Missing request data, email not sent', { insurance: state.selectedInsurance });
+            setState(prev => ({ ...prev, emailStatus: 'failed' }));
           }
 
           break;
       }
     }, 600);
-  }, [language, addBotMessage, setInputMode, showTyping, state.selectedInsurance, state.insuranceData, state.clientInfo]);
+  }, [language, addBotMessage, setInputMode, showTyping, deliverEmail, state.selectedInsurance, state.insuranceData, state.clientInfo]);
 
   const handleOptionSelect = useCallback((optionId: string, optionLabel: string) => {
     addUserMessage(optionLabel);
@@ -720,5 +738,6 @@ export const useChatbot = (language: Language) => {
     handleOptionSelect,
     handleMultiSelect,
     handleTextInput,
+    retryEmail,
   };
 };

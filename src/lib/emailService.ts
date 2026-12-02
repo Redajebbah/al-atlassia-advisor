@@ -62,11 +62,15 @@ const formatInsuranceDetails = (
       if (data.housingType) {
         details.push(`${lang === 'fr' ? 'Type de logement' : 'نوع السكن'}: ${data.housingType}`);
       }
-      if (data.status) {
-        details.push(`${lang === 'fr' ? 'Statut' : 'الحالة'}: ${data.status}`);
+      if (data.housingStatus || data.status) {
+        const status = data.housingStatus || data.status;
+        details.push(`${lang === 'fr' ? 'Statut' : 'الحالة'}: ${t(status as any, lang) || status}`);
       }
       if (data.value) {
         details.push(`${lang === 'fr' ? 'Valeur' : 'القيمة'}: ${data.value} MAD`);
+      }
+      if (data.furnitureValue) {
+        details.push(`${lang === 'fr' ? 'Valeur du mobilier' : 'قيمة الأثاث'}: ${data.furnitureValue} MAD`);
       }
       break;
 
@@ -140,6 +144,9 @@ const formatInsuranceDetails = (
       break;
 
     case 'professionnels':
+      if (data.professionType) {
+        details.push(`${lang === 'fr' ? 'Profession' : 'المهنة'}: ${data.professionType}`);
+      }
       if (data.insuranceTypes && data.insuranceTypes.length > 0) {
         details.push(
           `${lang === 'fr' ? 'Types d\'assurance' : 'أنواع التأمين'}: ${data.insuranceTypes.join(', ')}`
@@ -163,6 +170,12 @@ const formatInsuranceDetails = (
       if (data.transportMeans) {
         const transportLabel = t(data.transportMeans as any, lang) || data.transportMeans;
         details.push(`${lang === 'fr' ? 'Moyen de transport' : 'وسيلة النقل'}: ${transportLabel}`);
+      }
+      break;
+
+    case 'autres':
+      if (data.autresNeed) {
+        details.push(`${lang === 'fr' ? 'Besoin exprimé' : 'الحاجة المعبر عنها'}: ${data.autresNeed}`);
       }
       break;
 
@@ -215,7 +228,7 @@ export const generateEmailHTML = (emailData: EmailData): string => {
 <body>
   <div class="container">
     <div class="header">
-      <h1>Atlas Assurances</h1>
+      <h1>Al Atlassia Assurances</h1>
       <div class="subtitle">Nouvelle demande d'assurance via chatbot</div>
     </div>
 
@@ -252,7 +265,7 @@ export const generateEmailHTML = (emailData: EmailData): string => {
       <div class="muted">⏰ Date de demande: ${dateString}</div>
     </div>
 
-    <div class="footer">© 2024 Atlas Assurances - Système automatisé</div>
+    <div class="footer">© ${new Date().getFullYear()} Al Atlassia Assurances - Système automatisé</div>
   </div>
 </body>
 </html>
@@ -331,7 +344,7 @@ export const sendEmailNotification = async (emailData: EmailData): Promise<boole
 
     const emailContent = [
       '--------------------------------',
-      'Atlas Assurances',
+      'Al Atlassia Assurances',
       "Nouvelle demande d'assurance via chatbot",
       '--------------------------------',
       '',
@@ -339,7 +352,6 @@ export const sendEmailNotification = async (emailData: EmailData): Promise<boole
       translateInsuranceType(selectedInsurance, language),
       '',
       '📝 DÉTAILS DE LA DEMANDE',
-      insuranceData.activityType ? `- نشاط الشركة: ${insuranceData.activityType}` : '',
       detailsLines,
       '',
       '--------------------------------',
@@ -358,7 +370,7 @@ export const sendEmailNotification = async (emailData: EmailData): Promise<boole
       dateStr,
       '',
       '--------------------------------',
-      '© 2024 Atlas Assurances',
+      `© ${new Date().getFullYear()} Al Atlassia Assurances`,
       'Système automatisé',
       '--------------------------------'
     ].filter(Boolean).join('\n');
@@ -371,10 +383,12 @@ export const sendEmailNotification = async (emailData: EmailData): Promise<boole
 
     try {
       const trimmedKey = (WEB3FORMS_KEY || '').trim();
+      // Subject names the request so the agency can sort its inbox at a glance
       const payload = {
         access_key: trimmedKey,
         to_email: RECEIVING_EMAIL,
-        subject: "Nouvelle demande d'assurance - Atlas Assurances",
+        from_name: 'Chatbot Al Atlassia',
+        subject: `Nouvelle demande – ${translateInsuranceType(selectedInsurance, 'fr')} – ${clientInfo.fullName || 'Client'}`,
         message: emailContent,
       };
 
@@ -382,11 +396,15 @@ export const sendEmailNotification = async (emailData: EmailData): Promise<boole
       const maskedKey = trimmedKey ? `${trimmedKey.slice(0, 4)}...${trimmedKey.slice(-4)}` : 'MISSING';
       console.info('Sending Web3Forms request', { access_key: maskedKey, to_email: RECEIVING_EMAIL, subject: payload.subject });
 
+      // Never leave the customer waiting forever on a stalled request
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
       const resp = await fetch('https://api.web3forms.com/submit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(payload),
-      });
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timeout));
 
       const respText = await resp.text().catch(() => '');
       let respJson: any = null;
