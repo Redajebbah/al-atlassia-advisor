@@ -32,7 +32,7 @@ import {
   getHourOptions
   , getTransportMeansOptions
 } from '@/lib/translations';
-import { sendEmailNotification } from '@/lib/emailService';
+import { sendEmailNotification, newRequestId } from '@/lib/emailService';
 
 interface ChatbotState {
   step: ChatStep;
@@ -74,7 +74,10 @@ export const useChatbot = (language: Language) => {
   const lastEmailRef = useRef<Parameters<typeof sendEmailNotification>[0] | null>(null);
 
   const deliverEmail = useCallback((emailData: Parameters<typeof sendEmailNotification>[0]) => {
-    lastEmailRef.current = emailData;
+    // Même référence pour les nouvelles tentatives : le serveur ne crée pas de doublon
+    const withId = emailData.requestId ? emailData : { ...emailData, requestId: newRequestId() };
+    lastEmailRef.current = withId;
+    emailData = withId;
     setState(prev => ({ ...prev, emailStatus: 'sending' }));
     sendEmailNotification(emailData)
       .catch(() => false)

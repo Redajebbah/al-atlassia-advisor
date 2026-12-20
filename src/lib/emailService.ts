@@ -1,26 +1,17 @@
 import { InsuranceType, ClientInfo, Language } from '@/types/chatbot';
 import { t, getHourOptions } from '@/lib/translations';
 
-// Email configuration
-// EmailJS credentials (kept for compatibility but disabled)
-const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID || '';
-const EMAILJS_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID || '';
-const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY || '';
-// Receiving email for recap of demandes - default
-const RECEIVING_EMAIL = import.meta.env.VITE_RECEIVING_EMAIL || 'aalatlassia@gmail.com';
-// Web3Forms API key (from Vite env)
-const WEB3FORMS_KEY = import.meta.env.VITE_WEB3FORMS_KEY || '';
+// Les demandes sont envoyées à l'agence par la fonction serveur /api/notify (fournisseur : Resend).
+// Le navigateur n'envoie que des données : destinataire, clé API et mise en forme restent côté serveur.
 
 interface EmailData {
   selectedInsurance: InsuranceType;
   insuranceData: Record<string, any>;
   clientInfo: ClientInfo;
   language: Language;
+  /** Identique pour un même envoi : un « Réessayer » ne crée pas de doublon */
+  requestId?: string;
 }
-
-// Escape user input before inserting it into HTML
-const escapeHtml = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 
 // Translate insurance types
 const translateInsuranceType = (type: InsuranceType, lang: Language): string => {
@@ -196,240 +187,66 @@ const formatContactPreference = (preference: string, lang: Language): string => 
   return prefs[preference]?.[lang] || preference;
 };
 
-// Alternative: Format as HTML email body for direct Gmail
-export const generateEmailHTML = (emailData: EmailData): string => {
+export const newRequestId = () =>
+  (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+  ).replace(/[^A-Za-z0-9_-]/g, '');
+
+/** Prépare la demande telle que l'agence la lira (libellés en français). */
+export const buildNotifyPayload = (emailData: EmailData) => {
   const { selectedInsurance, insuranceData, clientInfo, language } = emailData;
-  // Build a custom HTML layout matching the requested template
-  const dateString = new Date().toLocaleString('fr-FR', {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
-  });
 
-  const langLabel = language === 'fr' ? 'Français (FR)' : 'العربية (AR)';
+  // « Libellé: valeur » -> { label, value }
+  const details = formatInsuranceDetails(selectedInsurance, insuranceData, 'fr')
+    .split('\n')
+    .map(line => {
+      const i = line.indexOf(': ');
+      return i > 0 ? { label: line.slice(0, i), value: line.slice(i + 2) } : null;
+    })
+    .filter((d): d is { label: string; value: string } => !!d && d.value !== 'N/A');
 
-  return `
-<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <style>
-    body { font-family: Arial, Helvetica, sans-serif; color: #111827; background: #ffffff; margin:0; padding:20px; }
-    .container { max-width:800px; margin:0 auto; }
-    .header { text-align:center; background: #16325c; color: #fff; padding:18px; border-radius:6px; }
-    h1 { margin:0; font-size:24px; }
-    .subtitle { margin-top:6px; color:#cfe0ff; }
-    .section { margin-top:18px; }
-    .section-title { font-size:18px; margin-bottom:8px; color:#0b3b6f; }
-    .muted { color:#374151; }
-    pre { white-space: pre-wrap; font-family: inherit; }
-    .footer { margin-top:18px; color:#6b7280; font-size:12px; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>Al Atlassia Assurances</h1>
-      <div class="subtitle">Nouvelle demande d'assurance via chatbot</div>
-    </div>
+  const hour = clientInfo.preferredHour
+    ? getHourOptions('fr').find(h => h.id === clientInfo.preferredHour)?.label || clientInfo.preferredHour
+    : '';
 
-    <div class="section">
-      <div class="section-title">📋 Type d'Assurance</div>
-      <div class="muted">${translateInsuranceType(selectedInsurance, language)}</div>
-      <div style="margin-top:8px;font-size:13px;">Langue sélectionnée: ${langLabel}</div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">📝 Détails de la demande</div>
-      <div class="muted">
-        ${insuranceData.activityType ? `نشاط الشركة: ${escapeHtml(insuranceData.activityType)}<br/><br/>` : ''}
-        ${formatInsuranceDetails(selectedInsurance, insuranceData, language).split('\n').map(line => line ? `${escapeHtml(line)}<br/>` : '').join('')}
-      </div>
-    </div>
-
-    <div class="section">
-      <div class="section-title">👤 Informations Client</div>
-      <div class="muted">Nom complet: ${escapeHtml(clientInfo.fullName || 'N/A')}</div>
-      <div class="muted" style="margin-top:8px;">Téléphone: ${escapeHtml(clientInfo.phone || 'N/A')}</div>
-      <div class="muted" style="margin-top:8px;">Ville: ${escapeHtml(clientInfo.city || 'N/A')}</div>
-      <div class="muted" style="margin-top:8px;">Moyen de contact préféré: ${formatContactPreference(clientInfo.contactPreference, language)}</div>
-      <div class="muted" style="margin-top:8px;">اليوم المفضل للتواصل: ${clientInfo.preferredDay ? t(clientInfo.preferredDay as any, language) : 'N/A'}</div>
-      <div class="muted" style="margin-top:8px;">الساعة المفضلة للتواصل: ${(() => {
-      const ph = clientInfo.preferredHour;
-      if (!ph) return 'N/A';
-      const found = getHourOptions(language).find(h => h.id === ph);
-      return found ? found.label : escapeHtml(ph);
-    })()}</div>
-    </div>
-
-    <div class="section">
-      <div class="muted">⏰ Date de demande: ${dateString}</div>
-    </div>
-
-    <div class="footer">© ${new Date().getFullYear()} Al Atlassia Assurances - Système automatisé</div>
-  </div>
-</body>
-</html>
-`.trim();
+  return {
+    requestId: emailData.requestId || newRequestId(),
+    language,
+    insuranceType: selectedInsurance,
+    details,
+    client: {
+      fullName: clientInfo.fullName || '',
+      phone: clientInfo.phone || '',
+      city: clientInfo.city || '',
+      contactPreference: clientInfo.contactPreference ? formatContactPreference(clientInfo.contactPreference, 'fr') : '',
+      preferredDay: clientInfo.preferredDay ? t(clientInfo.preferredDay as any, 'fr') || clientInfo.preferredDay : '',
+      preferredHour: hour,
+    },
+    website: '', // champ anti-robot, toujours vide pour un vrai visiteur
+  };
 };
 
 export const sendEmailNotification = async (emailData: EmailData): Promise<boolean> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const { selectedInsurance, insuranceData, clientInfo, language } = emailData;
-
-    // Prepare a nicely formatted time string
-    const timeString = new Date().toLocaleString('fr-FR', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
+    const resp = await fetch('/api/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildNotifyPayload(emailData)),
+      signal: controller.signal,
     });
-
-    // HTML message for template (uses the existing generator)
-    const htmlMessage = generateEmailHTML(emailData);
-
-    // Format the email template parameters
-    const templateParams = {
-      // Insurance Information
-      insurance_type: translateInsuranceType(selectedInsurance, language),
-      insurance_details: formatInsuranceDetails(selectedInsurance, insuranceData, language),
-
-      // Client Information
-      client_name: clientInfo.fullName || 'N/A',
-      client_phone: clientInfo.phone || 'N/A',
-      client_city: clientInfo.city || 'N/A',
-      contact_preference: formatContactPreference(clientInfo.contactPreference, language),
-      preferred_day: clientInfo.preferredDay ? t(clientInfo.preferredDay as any, language) : 'N/A',
-      preferred_hour: (() => {
-        const hour = clientInfo.preferredHour;
-        if (!hour) return 'N/A';
-        const found = getHourOptions(language).find(h => h.id === hour);
-        return found ? found.label : hour;
-      })(),
-
-      // Additional Info
-      language: language === 'fr' ? 'Français' : 'العربية',
-      date: new Date().toLocaleDateString('fr-FR', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-      // Receiving address for the recap (used by EmailJS template)
-      receiver_email: RECEIVING_EMAIL,
-      to_email: RECEIVING_EMAIL,
-      // Additional template variables matching your EmailJS template
-      name: clientInfo.fullName || 'N/A',
-      message: htmlMessage,
-      time: timeString,
-      subject: language === 'fr' ? "Nouvelle demande d'assurance - Chatbot Al Atlassia" : 'طلب تأمين جديد - Chatbot Al Atlassia',
-    };
-
-    // Prepare a readable plain-text recap message for fallback (kept for logs)
-    const messageText = `Type d'assurance: ${translateInsuranceType(selectedInsurance, language)}\n\nDétails saisis:\n${formatInsuranceDetails(selectedInsurance, insuranceData, language)}\n\nNom client: ${clientInfo.fullName || 'N/A'}\nTéléphone: ${clientInfo.phone || 'N/A'}\nVille: ${clientInfo.city || 'N/A'}\nJour préféré: ${clientInfo.preferredDay ? t(clientInfo.preferredDay as any, language) : 'N/A'}\nHeure préférée: ${templateParams.preferred_hour}\nLangue: ${language === 'fr' ? 'Français' : 'العربية'}`;
-
-    // Build plain-text email content (no HTML tags) for Web3Forms message field
-    const detailsLines = formatInsuranceDetails(selectedInsurance, insuranceData, language)
-      .split('\n')
-      .filter(Boolean)
-      .map(line => `- ${line}`)
-      .join('\n');
-
-    const dateStr = new Date().toLocaleString('fr-FR', {
-      year: 'numeric', month: '2-digit', day: '2-digit',
-      hour: '2-digit', minute: '2-digit', second: '2-digit'
-    });
-
-    const emailContent = [
-      '--------------------------------',
-      'Al Atlassia Assurances',
-      "Nouvelle demande d'assurance via chatbot",
-      '--------------------------------',
-      '',
-      '📋 TYPE D\'ASSURANCE',
-      translateInsuranceType(selectedInsurance, language),
-      '',
-      '📝 DÉTAILS DE LA DEMANDE',
-      detailsLines,
-      '',
-      '--------------------------------',
-      '',
-      '👤 INFORMATIONS CLIENT',
-      `- Nom complet : ${clientInfo.fullName || 'N/A'}`,
-      `- Téléphone  : ${clientInfo.phone || 'N/A'}`,
-      `- Ville      : ${clientInfo.city || 'N/A'}`,
-      `- Contact    : ${formatContactPreference(clientInfo.contactPreference, language)}`,
-      `- Jour       : ${clientInfo.preferredDay ? t(clientInfo.preferredDay as any, language) : 'N/A'}`,
-      `- Heure      : ${templateParams.preferred_hour}`,
-      '',
-      '--------------------------------',
-      '',
-      '⏰ DATE DE DEMANDE',
-      dateStr,
-      '',
-      '--------------------------------',
-      `© ${new Date().getFullYear()} Al Atlassia Assurances`,
-      'Système automatisé',
-      '--------------------------------'
-    ].filter(Boolean).join('\n');
-
-    // Use Web3Forms to send the email. Ensure the access key is present.
-    if (!WEB3FORMS_KEY) {
-      console.error('VITE_WEB3FORMS_KEY is not set. Email not sent.');
+    const result = await resp.json().catch(() => null);
+    if (!resp.ok || !result?.ok) {
+      console.error('Notification refusée', resp.status, result?.error);
       return false;
     }
-
-    try {
-      const trimmedKey = (WEB3FORMS_KEY || '').trim();
-      // Subject names the request so the agency can sort its inbox at a glance
-      const payload = {
-        access_key: trimmedKey,
-        to_email: RECEIVING_EMAIL,
-        from_name: 'Chatbot Al Atlassia',
-        subject: `Nouvelle demande – ${translateInsuranceType(selectedInsurance, 'fr')} – ${clientInfo.fullName || 'Client'}`,
-        message: emailContent,
-      };
-
-      // Log payload without exposing full access key (show trimmed)
-      const maskedKey = trimmedKey ? `${trimmedKey.slice(0, 4)}...${trimmedKey.slice(-4)}` : 'MISSING';
-      console.info('Sending Web3Forms request', { access_key: maskedKey, to_email: RECEIVING_EMAIL, subject: payload.subject });
-
-      // Never leave the customer waiting forever on a stalled request
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      const resp = await fetch('https://api.web3forms.com/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      }).finally(() => clearTimeout(timeout));
-
-      const respText = await resp.text().catch(() => '');
-      let respJson: any = null;
-      try { respJson = respText ? JSON.parse(respText) : null; } catch (e) { /* not JSON */ }
-
-      if (!resp.ok) {
-        console.error('Web3Forms error response', { status: resp.status, statusText: resp.statusText, body: respJson || respText });
-        return false;
-      }
-
-      // Web3Forms returns { success: true } on success
-      if (respJson && (respJson.success === true || respJson.success === 'true')) {
-        console.log('Email sent successfully via Web3Forms');
-        return true;
-      }
-
-      console.error('Web3Forms response indicates failure', respJson || respText);
-      return false;
-    } catch (err) {
-      console.error('Error sending via Web3Forms:', err);
-      return false;
-    }
+    return true;
   } catch (error) {
-    console.error('Error sending email:', error);
+    console.error('Notification impossible', (error as Error)?.name);
     return false;
+  } finally {
+    clearTimeout(timeout);
   }
 };
-
