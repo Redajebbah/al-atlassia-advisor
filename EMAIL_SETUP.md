@@ -1,181 +1,67 @@
-# 📧 Configuration Email pour Al Atlassia Advisor
+# Réception des demandes du chatbot par e-mail
 
-Ce guide vous explique comment configurer l'envoi d'emails automatiques pour recevoir les demandes d'assurance.
+Quand un visiteur termine le chatbot, l'agence reçoit un e-mail récapitulatif
+(type d'assurance, client, créneau de rappel, détails, boutons Appeler / WhatsApp).
 
-## 🚀 Méthode 1: EmailJS (Recommandé - Gratuit)
+## Fonctionnement
 
-EmailJS permet d'envoyer des emails directement depuis le navigateur sans backend.
-
-### Étape 1: Créer un compte EmailJS
-
-1. Allez sur [https://www.emailjs.com/](https://www.emailjs.com/)
-2. Cliquez sur **"Sign Up"** et créez un compte gratuit
-3. Confirmez votre email
-
-### Étape 2: Ajouter un service email
-
-1. Dans le dashboard EmailJS, allez dans **"Email Services"**
-2. Cliquez sur **"Add New Service"**
-3. Choisissez **Gmail** (ou votre fournisseur email)
-4. Connectez votre compte Gmail
-5. Notez le **Service ID** (exemple: `service_abc123`)
-
-### Étape 3: Créer un template d'email
-
-1. Allez dans **"Email Templates"**
-2. Cliquez sur **"Create New Template"**
-3. Utilisez ce template HTML:
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-</head>
-<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-        <div style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0;">
-            <h1>Atlas Assurances</h1>
-            <p>Nouvelle demande d'assurance</p>
-        </div>
-        
-        <div style="background: #f9fafb; padding: 30px;">
-            <div style="background: white; padding: 20px; margin-bottom: 20px; border-radius: 8px;">
-                <h2 style="color: #1e40af; border-bottom: 2px solid #3b82f6; padding-bottom: 10px;">
-                    📋 Type d'Assurance
-                </h2>
-                <p style="font-size: 16px; font-weight: bold;">{{insurance_type}}</p>
-            </div>
-
-            <div style="background: white; padding: 20px; margin-bottom: 20px; border-radius: 8px;">
-                <h2 style="color: #1e40af; border-bottom: 2px solid #3b82f6; padding-bottom: 10px;">
-                    📝 Détails de la demande
-                </h2>
-                <p style="white-space: pre-line;">{{insurance_details}}</p>
-            </div>
-
-            <div style="background: white; padding: 20px; border-radius: 8px;">
-                <h2 style="color: #1e40af; border-bottom: 2px solid #3b82f6; padding-bottom: 10px;">
-                    👤 Informations Client
-                </h2>
-                <table style="width: 100%; border-collapse: collapse;">
-                    <tr style="border-bottom: 1px solid #e5e7eb;">
-                        <td style="padding: 10px; font-weight: bold; color: #4b5563;">Nom complet:</td>
-                        <td style="padding: 10px;">{{client_name}}</td>
-                    </tr>
-                    <tr style="border-bottom: 1px solid #e5e7eb;">
-                        <td style="padding: 10px; font-weight: bold; color: #4b5563;">Téléphone:</td>
-                        <td style="padding: 10px;">{{client_phone}}</td>
-                    </tr>
-                    <tr style="border-bottom: 1px solid #e5e7eb;">
-                        <td style="padding: 10px; font-weight: bold; color: #4b5563;">Ville:</td>
-                        <td style="padding: 10px;">{{client_city}}</td>
-                    </tr>
-                    <tr style="border-bottom: 1px solid #e5e7eb;">
-                        <td style="padding: 10px; font-weight: bold; color: #4b5563;">Moyen de contact:</td>
-                        <td style="padding: 10px;">{{contact_preference}}</td>
-                    </tr>
-                    <tr style="border-bottom: 1px solid #e5e7eb;">
-                        <td style="padding: 10px; font-weight: bold; color: #4b5563;">Jour préféré:</td>
-                        <td style="padding: 10px;">{{preferred_day}}</td>
-                    </tr>
-                    <tr>
-                        <td style="padding: 10px; font-weight: bold; color: #4b5563;">Heure préférée:</td>
-                        <td style="padding: 10px;">{{preferred_hour}}</td>
-                    </tr>
-                </table>
-            </div>
-        </div>
-
-        <div style="text-align: center; padding: 20px; color: #6b7280; font-size: 12px;">
-            <p>Demande reçue le {{date}}</p>
-            <p>Al Atlassia Assurances - Agent général Atlanta Sanad</p>
-        </div>
-    </div>
-</body>
-</html>
+```
+Navigateur (chatbot) ──POST /api/notify──▶ Fonction Vercel ──▶ Resend ──▶ aalatlassia@gmail.com
+   données seulement                        validation, mise en forme,
+                                            clé API, destinataire fixe
 ```
 
-4. Dans les paramètres du template:
-   - **Subject**: `Nouvelle demande d'assurance - {{insurance_type}}`
-   - **To Email**: Votre adresse email (ex: `votre-email@gmail.com`)
-   - **From Name**: `Al Atlassia Chatbot`
+- Code : [`api/notify.ts`](api/notify.ts) (serveur) et [`src/lib/emailService.ts`](src/lib/emailService.ts) (navigateur).
+- Le navigateur n'envoie que les réponses. Le destinataire, la clé API et le HTML de l'e-mail
+  sont gérés par le serveur : personne ne peut utiliser le site pour envoyer des e-mails ailleurs.
 
-5. Notez le **Template ID** (exemple: `template_xyz789`)
+## Sécurité
 
-### Étape 4: Obtenir votre Public Key
+| Protection | Détail |
+|---|---|
+| Destinataire fixe | `NOTIFY_TO`, lu côté serveur uniquement |
+| Clé API secrète | `RESEND_API_KEY`, jamais envoyée au navigateur |
+| Origine | seules les pages du site (et ses préviews) peuvent appeler l'API |
+| Validation | champs obligatoires, format du téléphone marocain, longueurs bornées, types d'assurance connus |
+| Échappement | toutes les réponses sont échappées avant d'entrer dans le HTML |
+| Anti-robot | champ piège `website` : rempli = ignoré sans envoi |
+| Débit | 5 demandes / 10 min par adresse IP |
+| Doublons | clé d'idempotence : « Réessayer » ne renvoie pas un second e-mail |
+| Journaux | aucune donnée personnelle n'est journalisée |
 
-1. Allez dans **"Account"** → **"General"**
-2. Trouvez votre **Public Key** (exemple: `abcdef123456`)
+## Mise en place (une seule fois)
 
-### Étape 5: Configurer les variables d'environnement
+### 1. Compte Resend
+Créer un compte sur [resend.com](https://resend.com) (offre gratuite : 3 000 e-mails/mois, 100/jour).
 
-1. Créez un fichier `.env` à la racine du projet:
+### 2. Vérifier le domaine `alatlassiaassurances.com`
+Resend > **Domains** > **Add Domain** > `alatlassiaassurances.com`, région au choix.
+Resend affiche des enregistrements DNS (DKIM, SPF du sous-domaine `send`, éventuellement DMARC).
+Les ajouter chez **Namecheap** > Domain List > Manage > **Advanced DNS**, puis cliquer **Verify** dans Resend.
 
-```bash
-VITE_EMAILJS_SERVICE_ID=service_abc123
-VITE_EMAILJS_TEMPLATE_ID=template_xyz789
-VITE_EMAILJS_PUBLIC_KEY=abcdef123456
-VITE_RECIPIENT_EMAIL=votre-email@gmail.com
-```
+> Ces enregistrements portent sur des sous-domaines (`resend._domainkey`, `send`) :
+> la redirection e-mail actuelle du domaine n'est pas modifiée.
 
-2. Remplacez les valeurs par vos propres identifiants EmailJS
+### 3. Clé API
+Resend > **API Keys** > **Create API Key**, permission **Sending access**, domaine `alatlassiaassurances.com`.
 
-### Étape 6: Configurer Vercel (pour la production)
+### 4. Variables Vercel
+Projet `al-atlassia-advisor` > **Settings** > **Environment Variables** (Production et Preview) :
 
-1. Allez sur votre projet Vercel
-2. Allez dans **Settings** → **Environment Variables**
-3. Ajoutez les 4 variables:
-   - `VITE_EMAILJS_SERVICE_ID`
-   - `VITE_EMAILJS_TEMPLATE_ID`
-   - `VITE_EMAILJS_PUBLIC_KEY`
-   - `VITE_RECIPIENT_EMAIL`
-4. Redéployez votre application
+| Nom | Valeur |
+|---|---|
+| `RESEND_API_KEY` | la clé créée à l'étape 3 |
+| `NOTIFY_TO` | `aalatlassia@gmail.com` |
+| `NOTIFY_FROM` | `Chatbot Al Atlassia <notifications@alatlassiaassurances.com>` |
 
-## 📱 Test de l'envoi d'email
+Puis **Deployments** > **Redeploy**.
 
-1. Démarrez votre application: `npm run dev`
-2. Complétez une demande d'assurance jusqu'à la confirmation
-3. Vérifiez votre boîte email - vous devriez recevoir le récapitulatif
+### 5. Nettoyage
+Supprimer les anciennes variables qui ne servent plus : `VITE_WEB3FORMS_KEY`,
+`VITE_RECEIVING_EMAIL`, `VITE_EMAILJS_*`, `SENDGRID_API_KEY`, `SENDER_EMAIL`.
 
-## 🔍 Dépannage
-
-### Emails non reçus?
-
-1. **Vérifiez la console du navigateur** pour les erreurs
-2. **Vérifiez vos spams/courrier indésirable**
-3. **Vérifiez vos credentials EmailJS** dans le fichier `.env`
-4. **Limite EmailJS**: Le plan gratuit a une limite de 200 emails/mois
-
-### Erreur CORS?
-
-EmailJS gère automatiquement les CORS, mais assurez-vous que:
-- Votre Public Key est correct
-- Votre service email est bien connecté
-- Votre template existe et est actif
-
-## 📊 Limites du plan gratuit EmailJS
-
-- ✅ 200 emails par mois
-- ✅ 2 services email
-- ✅ Tous les templates
-- ✅ Support de base
-
-Pour plus d'emails, consultez les plans payants sur [emailjs.com](https://www.emailjs.com/pricing)
-
-## 🎨 Personnalisation
-
-Pour modifier le design de l'email, éditez le template dans EmailJS ou modifiez la fonction `generateEmailHTML()` dans `src/lib/emailService.ts`.
-
-## 📝 Format des données envoyées
-
-Chaque email contient:
-- **Type d'assurance** demandée
-- **Détails spécifiques** selon le type
-- **Informations client** complètes
-- **Préférences de contact**
-- **Date et heure** de la demande
-
----
-
-✅ **Configuration terminée!** Vos clients peuvent maintenant soumettre des demandes qui vous seront envoyées par email automatiquement.
+## Vérifier
+Faire une demande complète dans le chatbot : l'écran final doit afficher
+« Votre demande a été envoyée » et l'e-mail arrive dans la boîte de `NOTIFY_TO`.
+En cas d'échec, le client voit « Réessayer » et un lien WhatsApp, et le journal de la fonction
+dans Vercel (Logs) indique la cause (`[notify] …`).
